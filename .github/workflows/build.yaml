@@ -70,6 +70,9 @@ jobs:
         run: |
           sha256sum geosite.dat > geosite.dat.sha256
           sha256sum geoip.dat > geoip.dat.sha256
+          # Обе суммы одним файлом: зеркала кэшируют каждый файл отдельно, и только по
+          # паре видно, что базы из одной сборки (сверяет geo-fallback.sh на панели).
+          cat geosite.dat.sha256 geoip.dat.sha256 > pair.sha256
 
       # Проверка усадки гейта сравнивает с прошлой сборкой, а раннер каждый раз
       # чистый: без этого шага .geo-gate-state не было, и усадка между
@@ -104,6 +107,12 @@ jobs:
           require=--require-state
           if [ "$FIRST_RELEASE" = true ]; then require=; fi
           python tools/gate.py --geosite geosite.dat --geoip geoip.dat --state "$RUNNER_TEMP/gate-state.json" $require
+
+      # Xray собирает regexp на Go; гейт проверяет их приближённо, на Python.
+      - name: Выражения geosite в настоящем Go
+        run: |
+          set -o pipefail
+          python tools/regexps.py geosite.dat | go run tools/re2_check.go
 
       - name: Подготовка файлов маршрутизации
         run: |

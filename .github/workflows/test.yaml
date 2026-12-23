@@ -46,3 +46,8 @@ jobs:
           git fetch -q --depth=1 origin release
           git show FETCH_HEAD:geosite.dat > "$RUNNER_TEMP/geosite.dat"
           GEOSITE="$RUNNER_TEMP/geosite.dat" python tools/test_derive_gate.py -v RealBaseTest
+
+      - name: Выражения опубликованной базы в настоящем Go
+        run: |
+          set -o pipefail
+          python tools/regexps.py "$RUNNER_TEMP/geosite.dat" | go run tools/re2_check.go

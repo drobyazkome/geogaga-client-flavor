@@ -27,6 +27,7 @@ import contextlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -318,7 +319,12 @@ class GateGeoipTest(unittest.TestCase):
     def test_valid_base_passes(self):
         self.assertEqual(self.check(), [])
         self.assertEqual(self.check(cidr(bytes(16), 128)), [])
-        self.assertEqual(self.check(cidr(bytes(4), 0)), [])
+        self.assertEqual(self.check(cidr(bytes([11, 0, 0, 0]), 8)), [])
+
+    def test_whole_internet_fails(self):
+        """0.0.0.0/0 до 23.12.2026 проходила: разбор верный, а маршрут — весь IPv4."""
+        failures = self.check(cidr(bytes(4), 0))
+        self.assertTrue(any("сети шире" in f for f in failures), failures)
 
     def test_broken_cidr_fails(self):
         for name, bad in (("оборванный protobuf", b"\xff"),
@@ -388,6 +394,23 @@ class WorkflowBaselineTest(unittest.TestCase):
         _, err = run_gate("--require-state", state=state)
         self.assertNotIn(NO_BASELINE, err)
         self.assertIn("падение 100%", err)
+
+    def test_pair_manifest_holds_both_sums(self):
+        """pair.sha256 — обе суммы, и sha256sum -c его принимает."""
+        if not shutil.which("sha256sum"):
+            self.skipTest("нет sha256sum")
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("geosite.dat", "geoip.dat"):
+                with open(os.path.join(tmp, name), "w") as f:
+                    f.write(name)
+            subprocess.run(["bash", "-e", "-c", self.steps["Генерация хэшей SHA256"]], cwd=tmp, check=True)
+            check = ["sha256sum", "-c", "pair.sha256"]
+            self.assertEqual(subprocess.run(check, cwd=tmp, capture_output=True).returncode, 0)
+            with open(os.path.join(tmp, "pair.sha256")) as f:
+                self.assertEqual([x.split()[1] for x in f], ["geosite.dat", "geoip.dat"])
+            with open(os.path.join(tmp, "geoip.dat"), "w") as f:
+                f.write("соседняя сборка")
+            self.assertNotEqual(subprocess.run(check, cwd=tmp, capture_output=True).returncode, 0)
 
     def test_gate_requires_state_except_first_release(self):
         proc, _ = self.run_step(self.GATE)
